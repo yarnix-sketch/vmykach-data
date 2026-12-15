@@ -1,9 +1,11 @@
 name: sync
-# Кожні 10 хвилин звіряє графіки зі «Світлоботом», комітить зміни в data/
-# і шле push через Firebase Cloud Messaging. Публічний репозиторій — хвилини Actions безлімітні.
+# Звіряє графіки зі «Світлоботом» кожні 5 хвилин, комітить зміни в data/ і шле push через FCM.
+# Розклад (cron) у GitHub ненадійний, тому одна задача працює ~5,5 год у циклі,
+# а наприкінці сама запускає наступну (workflow_dispatch від GITHUB_TOKEN дозволений).
+# cron лишається страховкою: якщо ланцюжок обірветься, він його відновить.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -12,11 +14,12 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,16 +29,25 @@ jobs:
           cache-dependency-path: sync/package-lock.json
       - run: npm ci --omit=dev
         working-directory: sync
-      - name: Sync schedules and send pushes
+      - name: Sync loop
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node sync/lib/src/github.js data
-      - name: Commit changes
         run: |
           git config user.name "vmykach-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
-          git commit -q -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 5; done
-          exit 1
+          end=$(( $(date +%s) + 330*60 ))
+          while :; do
+            node sync/lib/src/github.js data || echo "sync failed, retry next round"
+            git add data
+            if ! git diff --cached --quiet; then
+              git commit -q -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
+              for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+            fi
+            [ $(( $(date +%s) + 300 )) -ge $end ] && break
+            sleep 300
+          done
+      - name: Start next run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sync.yml --ref main -R "$GITHUB_REPOSITORY"
