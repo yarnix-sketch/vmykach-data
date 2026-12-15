@@ -7,6 +7,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
  * і шле push через Firebase Cloud Messaging, якщо задано FIREBASE_SERVICE_ACCOUNT.
  */
 const app_1 = require("firebase-admin/app");
+const messaging_1 = require("firebase-admin/messaging");
 const firebase_fcm_1 = require("./firebase-fcm");
 const svitlobot_1 = require("./sources/svitlobot");
 const storage_1 = require("./storage");
@@ -32,7 +33,9 @@ async function main() {
     if (sa && sa.trim().startsWith('{')) {
         (0, app_1.initializeApp)({ credential: (0, app_1.cert)(JSON.parse(sa)) });
         notifier = new firebase_fcm_1.FcmNotifier();
-        console.log('FCM enabled');
+        // Перевірка ключа без реальної відправки (dryRun): одразу видно, якщо секрет зіпсований.
+        await (0, messaging_1.getMessaging)().send({ topic: 'healthcheck', data: { ping: '1' } }, true);
+        console.log('FCM enabled, credentials OK');
     }
     else {
         console.log('FIREBASE_SERVICE_ACCOUNT not set: push disabled (dry run)');
