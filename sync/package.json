@@ -1,0 +1,11 @@
+{
+  "name": "vmykach-sync",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
