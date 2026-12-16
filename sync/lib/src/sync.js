@@ -83,7 +83,7 @@ async function runSync(sources, store, notifier, now = new Date()) {
                     if (prev) {
                         await notifier.scheduleChanged(g.region, g.group, hash);
                         if (prev.nearHash !== nearHash)
-                            await notifier.nearScheduleChanged(g.region, g.group, summarize(near, now));
+                            await notifier.nearScheduleChanged(g.region, g.group, summarize(near, now), hash);
                     }
                 }
                 state[key] = { version: g.version, hash, nearHash };

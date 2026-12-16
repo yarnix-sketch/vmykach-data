@@ -17,11 +17,12 @@ class FcmNotifier {
             },
         });
     }
-    async nearScheduleChanged(region, group, summary) {
+    async nearScheduleChanged(region, group, summary, hash) {
         await this.m.send({
             topic: (0, model_1.topicFor)(region, group, 'alert'),
             // Android: лише дані — сповіщення показує сам додаток з урахуванням режиму сну.
-            data: { type: 'schedule_changed_alert', region, group, summary },
+            // hash — щоб додаток узяв саме нову версію, не чекаючи, поки CDN оновить catalog.json
+            data: { type: 'schedule_changed_alert', region, group, summary, ...(hash ? { hash } : {}) },
             android: { priority: 'high', collapseKey: `a_${region}_${group}` },
             apns: {
                 headers: { 'apns-collapse-id': `a_${region}_${group}` },
