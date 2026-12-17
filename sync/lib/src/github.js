@@ -45,6 +45,7 @@ const path = __importStar(require("path"));
 const messaging_1 = require("firebase-admin/messaging");
 const firebase_fcm_1 = require("./firebase-fcm");
 const svitlobot_1 = require("./sources/svitlobot");
+const direct_1 = require("./sources/direct");
 const storage_1 = require("./storage");
 const sync_1 = require("./sync");
 /** Не перезаписує файл, якщо змінилась лише мітка часу — інакше git комітив би кожен запуск. */
@@ -161,7 +162,9 @@ async function main() {
     else {
         console.log('FIREBASE_SERVICE_ACCOUNT not set: push disabled (dry run)');
     }
-    const res = await (0, sync_1.runSync)([new svitlobot_1.SvitlobotSource()], new QuietStore(dir), notifier);
+    // Львів і Київ — напряму від операторів, решта і запасний варіант — Світлобот
+    const source = process.env.NO_DIRECT ? new svitlobot_1.SvitlobotSource() : new direct_1.OverlaySource(new svitlobot_1.SvitlobotSource(), (0, direct_1.defaultProviders)());
+    const res = await (0, sync_1.runSync)([source], new QuietStore(dir), notifier);
     await ensureVersioned(dir);
     if (queueFile && notifier instanceof QueueNotifier && notifier.items.length) {
         let prev = [];
