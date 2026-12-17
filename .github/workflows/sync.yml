@@ -37,12 +37,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           end=$(( $(date +%s) + 330*60 ))
           while :; do
-            node sync/lib/src/github.js data || echo "sync failed, retry next round"
+            # push-і спершу йдуть у чергу і надсилаються лише після того, як нові дані вже на GitHub
+            PUSH_QUEUE=$RUNNER_TEMP/push-queue.json node sync/lib/src/github.js data || echo "sync failed, retry next round"
             git add data
+            pushed=1
             if ! git diff --cached --quiet; then
               git commit -q -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
-              for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+              pushed=0
+              for i in 1 2 3; do git pull -q --rebase && git push -q && pushed=1 && break; sleep 5; done
             fi
+            if [ $pushed = 1 ]; then node sync/lib/src/github.js --send $RUNNER_TEMP/push-queue.json || echo "push send failed"; fi
             [ $(( $(date +%s) + 300 )) -ge $end ] && break
             sleep 300
           done

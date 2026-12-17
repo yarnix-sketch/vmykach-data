@@ -70,6 +70,13 @@ class QuietStore extends storage_1.LocalStore {
         }
     }
 }
+class QueueNotifier {
+    items = [];
+    async scheduleChanged(region, group, hash) { this.items.push({ kind: 'data', region, group, hash }); }
+    async nearScheduleChanged(region, group, summary, hash) {
+        this.items.push({ kind: 'alert', region, group, summary, hash });
+    }
+}
 const logOnly = {
     async scheduleChanged(r, g, h) { console.log('[dry data push]', r, g, h); },
     async nearScheduleChanged(r, g, s) { console.log('[dry alert push]', r, g, s.replace(/\n/g, ' | ')); },
@@ -106,23 +113,65 @@ async function ensureVersioned(dir) {
         }
     }
 }
-async function main() {
-    const dir = process.argv[2] ?? './data';
-    let notifier = logOnly;
+function initFcm() {
     const sa = process.env.FIREBASE_SERVICE_ACCOUNT;
-    if (sa && sa.trim().startsWith('{')) {
-        (0, app_1.initializeApp)({ credential: (0, app_1.cert)(JSON.parse(sa)) });
-        notifier = new firebase_fcm_1.FcmNotifier();
+    if (!sa || !sa.trim().startsWith('{'))
+        return false;
+    (0, app_1.initializeApp)({ credential: (0, app_1.cert)(JSON.parse(sa)) });
+    return true;
+}
+/** node github.js --send <queue.json>: надіслати push-і з черги (після того як дані вже на GitHub). */
+async function sendQueued(file) {
+    let items = [];
+    try {
+        items = JSON.parse(await fs_1.promises.readFile(file, 'utf8'));
+    }
+    catch {
+        return;
+    }
+    if (items.length === 0)
+        return;
+    const n = initFcm() ? new firebase_fcm_1.FcmNotifier() : logOnly;
+    for (const it of items) {
+        try {
+            if (it.kind === 'data')
+                await n.scheduleChanged(it.region, it.group, it.hash ?? '');
+            else
+                await n.nearScheduleChanged(it.region, it.group, it.summary ?? '', it.hash);
+        }
+        catch (e) {
+            console.error('push failed', it.region, it.group, e);
+        }
+    }
+    await fs_1.promises.rm(file, { force: true });
+    console.log(`sent ${items.length} queued push(es)`);
+}
+async function main() {
+    if (process.argv[2] === '--send')
+        return sendQueued(process.argv[3] ?? 'push-queue.json');
+    const dir = process.argv[2] ?? './data';
+    const queueFile = process.env.PUSH_QUEUE;
+    let notifier = logOnly;
+    if (initFcm()) {
         // Перевірка ключа без реальної відправки (dryRun): одразу видно, якщо секрет зіпсований.
         await (0, messaging_1.getMessaging)().send({ topic: 'healthcheck', data: { ping: '1' } }, true);
         console.log('FCM enabled, credentials OK');
+        notifier = queueFile ? new QueueNotifier() : new firebase_fcm_1.FcmNotifier();
     }
     else {
         console.log('FIREBASE_SERVICE_ACCOUNT not set: push disabled (dry run)');
     }
     const res = await (0, sync_1.runSync)([new svitlobot_1.SvitlobotSource()], new QuietStore(dir), notifier);
     await ensureVersioned(dir);
-    console.log(JSON.stringify({ ...res, errors: res.errors.slice(0, 20) }));
+    if (queueFile && notifier instanceof QueueNotifier && notifier.items.length) {
+        let prev = [];
+        try {
+            prev = JSON.parse(await fs_1.promises.readFile(queueFile, 'utf8'));
+        }
+        catch { /* немає черги */ }
+        await fs_1.promises.writeFile(queueFile, JSON.stringify([...prev, ...notifier.items]));
+    }
+    console.log(JSON.stringify({ ...res, queued: notifier instanceof QueueNotifier ? notifier.items.length : 0, errors: res.errors.slice(0, 20) }));
     if (res.checked === 0)
         process.exitCode = 1;
 }
